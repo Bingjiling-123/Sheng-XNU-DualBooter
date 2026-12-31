@@ -155,6 +155,19 @@ jobs:
           path: uefi-sheng
           submodules: false
 
+      - name: Apply fingerprint and battery fixes
+        shell: bash
+        run: |
+          set -euo pipefail
+          git -C device/drivers/NativeTouchID fetch --depth 1 https://github.com/UniXNU/NativeTouchID.git 2ccaa14cfb6d44a9b2bf73d72c54a8c8c0f053bf
+          git -C device/drivers/NativeTouchID checkout --force FETCH_HEAD
+          echo "NativeTouchID=$(git -C device/drivers/NativeTouchID rev-parse HEAD)"
+          curl -fsSL --retry 5 --retry-all-errors https://github.com/UniXNU/UniXNU-sheng/pull/385.patch -o "$RUNNER_TEMP/pr385.patch"
+          git -C device apply --check "$RUNNER_TEMP/pr385.patch"
+          git -C device apply "$RUNNER_TEMP/pr385.patch"
+          echo "Applied PR385 battery firmware fixes"
+          git -C device status --short | head -20
+
       - name: patch UniXNU-sheng for unixnu partition
         id: dualpatches
         env:
