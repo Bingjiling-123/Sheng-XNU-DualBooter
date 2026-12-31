@@ -144,3 +144,5 @@ To use the fingerprint sensor in macOS, you need the two security firmware files
 ---
 
 - **This repository has no affiliation with Xiaomi or Apple, and it does not contain any binary files from Xiaomi or Apple.**
+
+<!-- DualBooter fork for large Data seed build -->
