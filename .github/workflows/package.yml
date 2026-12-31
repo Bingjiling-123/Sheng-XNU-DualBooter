@@ -27,6 +27,10 @@ on:
         type: choice
         options: ["all", "8gb", "12gb", "16gb"]
         default: "all"
+      runner:
+        description: "Runner label (macos-26 arm64 default; macos-15 arm64 fallback)"
+        type: string
+        default: "macos-26"
       unixnu_ref:
         description: "UniXNU core ref (empty: match this branch if it exists on UniXNU/UniXNU, else main)"
         type: string
@@ -66,7 +70,7 @@ concurrency:
 
 jobs:
   package:
-    runs-on: macos-26
+    runs-on: ${{ inputs.runner || 'macos-26' }}
     timeout-minutes: 360
     env:
       HOMEBREW_NO_AUTO_UPDATE: 1
