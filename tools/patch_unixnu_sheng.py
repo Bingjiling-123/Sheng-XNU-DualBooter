@@ -32,7 +32,8 @@ class PatchError(RuntimeError):
     pass
 
 
-def compute_geometry(userdata: dict, partition_gib: int) -> dict:
+def compute_geometry(userdata: dict, partition_gib: int, explicit_first_lba: int | None = None,
+                     explicit_last_lba: int | None = None) -> dict:
     if partition_gib < MIN_PARTITION_GIB:
         raise PatchError(
             f"partition size {partition_gib} GiB is too small; need at least "
@@ -49,6 +50,40 @@ def compute_geometry(userdata: dict, partition_gib: int) -> dict:
     align = MIB // sector
     if align <= 0:
         raise PatchError(f"lba_bytes {sector} is too large")
+    if explicit_first_lba is not None or explicit_last_lba is not None:
+        if explicit_first_lba is None or explicit_last_lba is None:
+            raise PatchError("unixnu_first_lba and unixnu_last_lba must be provided together")
+        unixnu_first = int(explicit_first_lba)
+        unixnu_last = int(explicit_last_lba)
+        if unixnu_first < first:
+            raise PatchError(
+                f"unixnu first LBA {unixnu_first} is before original userdata start {first}"
+            )
+        if unixnu_last <= unixnu_first:
+            raise PatchError(
+                f"unixnu last LBA {unixnu_last} must be after first LBA {unixnu_first}"
+            )
+        size_bytes = (unixnu_last - unixnu_first + 1) * sector
+        nominal_bytes = partition_gib * GIB
+        if size_bytes < nominal_bytes or size_bytes - nominal_bytes >= GIB:
+            raise PatchError(
+                f"explicit unixnu geometry {unixnu_first}..{unixnu_last} is "
+                f"{size_bytes / GIB:.3f} GiB, inconsistent with partition_gib {partition_gib}"
+            )
+        if unixnu_first <= first or (unixnu_first - first) * sector < MIB:
+            raise PatchError(
+                f"unixnu first LBA {unixnu_first} leaves no usable userdata after {first}"
+            )
+        return {
+            "old_userdata_first_lba": first,
+            "old_userdata_last_lba": last,
+            "lba_bytes": sector,
+            "unixnu_first_lba": unixnu_first,
+            "unixnu_last_lba": unixnu_last,
+            "unixnu_bytes": size_bytes,
+            "new_userdata_end_lba": unixnu_first - 1,
+            "new_userdata_bytes": (unixnu_first - first) * sector,
+        }
     end = ((last + 1) // align) * align - 1
     size_bytes = partition_gib * GIB
     if size_bytes % sector:
@@ -125,7 +160,8 @@ def patch_root_layout_text(text: str) -> str:
 
 
 def apply_patch(device_dir: Path, partition_gib: int, data_gib: int | None = None,
-                *, output: dict | None = None) -> dict:
+                *, explicit_first_lba: int | None = None, explicit_last_lba: int | None = None,
+                output: dict | None = None) -> dict:
     device_dir = device_dir.resolve()
     board_path = device_dir / "board.toml"
     root_layout_path = device_dir / "drivers/ShengUfs/RootLayout.h"
@@ -142,7 +178,7 @@ def apply_patch(device_dir: Path, partition_gib: int, data_gib: int | None = Non
     if not isinstance(userdata, dict):
         raise PatchError("board.toml has no [userdata] section")
 
-    geometry = compute_geometry(userdata, partition_gib)
+    geometry = compute_geometry(userdata, partition_gib, explicit_first_lba, explicit_last_lba)
     if data_gib is None:
         data_gib = partition_gib - ROOT_RESERVE_GIB
     if not isinstance(data_gib, int) or isinstance(data_gib, bool):
@@ -156,6 +192,11 @@ def apply_patch(device_dir: Path, partition_gib: int, data_gib: int | None = Non
             f"partition {partition_gib} GiB with data_gib {data_gib} GiB leaves "
             f"{partition_gib - data_gib} GiB, less than the {ROOT_RESERVE_GIB} GiB reserve "
             "for root images, logs and headroom"
+        )
+    if geometry["unixnu_bytes"] < (data_gib + ROOT_RESERVE_GIB) * GIB:
+        raise PatchError(
+            f"data_gib {data_gib} GiB plus {ROOT_RESERVE_GIB} GiB reserve exceeds the "
+            f"unixnu partition ({geometry['unixnu_bytes'] / GIB:.3f} GiB)"
         )
 
     board_text = patch_board_text(
@@ -203,6 +244,10 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("device", type=Path, help="fresh UniXNU-sheng checkout")
     ap.add_argument("--partition-gib", type=int, required=True, help="new unixnu GPT partition size in GiB")
+    ap.add_argument("--unixnu-first-lba", type=int, default=None,
+                    help="explicit actual unixnu partition first LBA (pre-partitioned devices)")
+    ap.add_argument("--unixnu-last-lba", type=int, default=None,
+                    help="explicit actual unixnu partition last LBA (pre-partitioned devices)")
     ap.add_argument("--data-gib", type=int, default=None,
                     help=f"Data seed size in GiB (default: partition - {ROOT_RESERVE_GIB})")
     ap.add_argument("--report", type=Path, help="write patch report JSON here")
@@ -210,7 +255,11 @@ def main(argv: list[str] | None = None) -> int:
     args = ap.parse_args(argv)
 
     try:
-        report = apply_patch(args.device, args.partition_gib, args.data_gib)
+        report = apply_patch(
+            args.device, args.partition_gib, args.data_gib,
+            explicit_first_lba=args.unixnu_first_lba,
+            explicit_last_lba=args.unixnu_last_lba,
+        )
     except (PatchError, OSError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1
