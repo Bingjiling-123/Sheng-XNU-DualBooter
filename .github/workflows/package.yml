@@ -48,6 +48,14 @@ on:
         required: true
         type: string
         default: "128"
+      unixnu_first_lba:
+        description: "Optional actual unixnu GPT first LBA (pre-partitioned larger-storage devices; set with unixnu_last_lba)"
+        type: string
+        default: ""
+      unixnu_last_lba:
+        description: "Optional actual unixnu GPT last LBA (pre-partitioned larger-storage devices; set with unixnu_first_lba)"
+        type: string
+        default: ""
       unique_chip_id:
         description: "Optional 8-hex-digit platform seed (empty: secret UNIXNU_UNIQUE_CHIP_ID, else default 00000001)"
         type: string
@@ -177,6 +185,8 @@ jobs:
         env:
           MACOS_PARTITION_GIB: ${{ inputs.macos_partition_gib }}
           INPUT_DATA_GIB: ${{ inputs.data_size_gib }}
+          UNIXNU_FIRST_LBA: ${{ inputs.unixnu_first_lba }}
+          UNIXNU_LAST_LBA: ${{ inputs.unixnu_last_lba }}
         run: |
           if ! [[ "$MACOS_PARTITION_GIB" =~ ^[0-9]+$ ]] || [ "$MACOS_PARTITION_GIB" -lt 64 ]; then
             echo "::error::macos_partition_gib must be an integer >= 64 GiB, got '$MACOS_PARTITION_GIB'" >&2
@@ -187,6 +197,13 @@ jobs:
                 --github-output "$GITHUB_OUTPUT")
           if [ -n "$INPUT_DATA_GIB" ]; then
             args+=(--data-gib "$INPUT_DATA_GIB")
+          fi
+          if [ -n "$UNIXNU_FIRST_LBA" ] || [ -n "$UNIXNU_LAST_LBA" ]; then
+            if ! [[ "$UNIXNU_FIRST_LBA" =~ ^[0-9]+$ && "$UNIXNU_LAST_LBA" =~ ^[0-9]+$ ]]; then
+              echo "::error::unixnu_first_lba and unixnu_last_lba must both be integers" >&2
+              exit 1
+            fi
+            args+=(--unixnu-first-lba "$UNIXNU_FIRST_LBA" --unixnu-last-lba "$UNIXNU_LAST_LBA")
           fi
           python3 tools/patch_unixnu_sheng.py "${args[@]}"
 
