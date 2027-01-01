@@ -341,12 +341,22 @@ jobs:
               raise SystemExit('No saved seed. Supply the ORIGINAL seed for an existing installation, or select init_data for a FIRST installation')
           PY
 
+      - name: extract fingerprint firmware TAs before payload build
+        working-directory: device
+        env:
+          UNIXNU_REQUIRE_FINGERPRINT_TA: '1'
+        run: |
+          python3 scripts/download-sheng-firmware.py
+          python3 scripts/extract-sheng-firmware.py --delete-archive
+          python3 scripts/stage-fingerprint-firmware.py "$RUNNER_TEMP/fingerprint-firmware-precheck"
+
       - name: package
         working-directory: device
         env:
           UNIXNU_UNIQUE_CHIP_ID: ${{ steps.seed-key.outputs.seed }}
           UNIXNU_LAB_PASSWORD: ${{ secrets.UNIXNU_LAB_PASSWORD }}
           UNIXNU_DATA_GIB: ${{ steps.dualpatches.outputs.data_gib }}
+          UNIXNU_REQUIRE_FINGERPRINT_TA: '1'
           GITHUB_TOKEN: ${{ github.token }}
           INIT_DATA: ${{ inputs.init_data }}
           OS_PROFILE: ${{ inputs.os }}
